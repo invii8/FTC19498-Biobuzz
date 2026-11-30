@@ -1,6 +1,7 @@
 package org.firstinspires.ftc.teamcode.OpMode.Auton;
 
-import static com.pedropathing.api.Paths.*;
+import static com.pedropathing.api.Paths.curve;
+import static com.pedropathing.api.Paths.line;
 
 import com.acmerobotics.dashboard.config.Config;
 import com.pedropathing.api.PoseFactory;
@@ -20,248 +21,260 @@ import org.firstinspires.ftc.teamcode.OpMode.TeleOp.SubSystem.Shooter;
 
 @Config
 public abstract class TwoTipAuton extends OpMode {
+
     public static double PRELOAD_RPM = 3650;
-    public static double SHOT_1_RPM  = 3500;
-    public static double SHOT_2_RPM  = 3500;
+    public static double SHOT_1_RPM  = 3550;
+    public static double SHOT_2_RPM  = 3550;
 
     public static double DRIVE_SPEED  = 1.0;
-    public static double INTAKE_SPEED = 0.75;
+    public static double INTAKE_SPEED = 0.4;
 
-    public static double F1_PUSH_X = 10;
+    public static double F1_PUSH_X = 8;
     public static double F2_PUSH_Y = 128;
 
     public static double SPINUP_TIMEOUT_SEC = 3.0;
-    public static double FEED_TIME_SEC      = 2.5;
-    public static double INTAKE_DWELL_SEC   = 0.5;
+    public static double FEED_TIME_SEC      = 1.5;
+    public static double INTAKE_DWELL_SEC   = 0.3;
     public static double SETTLE_SEC         = 0.6;
     public static double PATH_TIMEOUT_SEC   = 5.0;
-    public static double INTAKE_TIMEOUT_SEC = 3.0;
+    public static double INTAKE_TIMEOUT_SEC = 2.0;
     public static double INTAKE_OFF_AT      = 0.3;
     public static double RAMP_DOWN_AT       = 0.3;
-
-    static final double[] START        = {59,      5.1276,   90};
-    static final double[] F1_APPROACH  = {20,      46.61,    180};
-    static final double[] C_TO_SHOOT_1 = {27.686,  92.0263};
-    static final double[] SHOOT        = {55.12,   123.23,   275};
-    static final double[] F2_APPROACH  = {47.77,   120.92,   90};
-    static final double[] C_TO_SHOOT_2 = {52.596,  122.6671};
-    static final double[] PARK         = {10.312,  95,  30};
 
     protected abstract boolean isBlue();
 
     protected abstract String autonName();
 
-    private enum State {
-        SHOOT_PRELOAD,
-        TO_FLOWER_1, INTAKE_FLOWER_1, DWELL_FLOWER_1, BACK_OFF_1,
-        TO_SHOOT_1, SETTLE_1, SHOOT_1,
-        TO_FLOWER_2, INTAKE_FLOWER_2, DWELL_FLOWER_2,
-        TO_SHOOT_2, SETTLE_2, SHOOT_2,
-        PARK, DONE
+    public class Paths {
+        public Path ToFlower1;
+        public Path IntakeFlower1;
+        public Path BackOff1;
+        public Path ToShoot1;
+        public Path ToFlower2;
+        public Path IntakeFlower2;
+        public Path ToShoot2;
+        public Path Park;
+
+        public Paths() {
+            ToFlower1 = curve(
+                    pose(59, 5.1276),
+                    pose(45.3728, 47.547),
+                    pose(20, 46.61)
+            ).linear(deg(90), deg(180));
+
+            IntakeFlower1 = line(
+                    pose(20, 46.61),
+                    pose(F1_PUSH_X, 46.61)
+            ).tangent();
+
+            BackOff1 = line(
+                    pose(F1_PUSH_X, 46.61),
+                    pose(20, 46.61)
+            ).reverseTangent();
+
+            ToShoot1 = curve(
+                    pose(20, 46.61),
+                    pose(27.686, 92.0263),
+                    pose(55.12, 123.23)
+            ).reverseTangent();
+
+            ToFlower2 = line(
+                    pose(55.12, 123.23),
+                    pose(50, 115)
+            ).constant(deg(90));
+
+            IntakeFlower2 = line(
+                    pose(50, 115),
+                    pose(50, F2_PUSH_Y)
+            ).constant(deg(90));
+
+            ToShoot2 = curve(
+                    pose(50, F2_PUSH_Y),
+                    pose(52.596, 122.6671),
+                    pose(55.12, 123.23)
+            ).linear(deg(90), deg(275));
+
+            Park = line(
+                    pose(55.12, 123.23),
+                    pose(10.312, 91)
+            ).reverseTangent();
+        }
     }
 
-    private enum ShotStage { IDLE, SPINUP, LIMITER, FEED }
-
-    private final PoseFactory pf = PoseFactory.degrees();
 
     private Follower follower;
-    private Shooter  shooter;
-    private DcMotor  intake, transfer;
-    private Servo    limiter, hood, ramp;
-
-    private Path toFlower1, intakeFlower1, backOff1, toShoot1;
-    private Path toFlower2, intakeFlower2, toShoot2, park;
-    private Pose startPose, shootPose;
-
-    private State     state = State.SHOOT_PRELOAD;
-    private ShotStage shot  = ShotStage.IDLE;
-    private final ElapsedTime stateTimer  = new ElapsedTime();
+    private Paths    paths;
+    private final ElapsedTime pathTimer   = new ElapsedTime();
     private final ElapsedTime shotTimer   = new ElapsedTime();
-    private final ElapsedTime matchTimer  = new ElapsedTime();
+    private final ElapsedTime opmodeTimer = new ElapsedTime();
+    private int pathState = 0;
+    private int shotStage = -1;
+
+    private Shooter shooter;
+    private DcMotor intake, transfer;
+    private Servo   limiter, hood, ramp;
 
     private double  targetRpm   = 0;
     private boolean intakeOn    = false;
     private boolean rampDown    = false;
-    private boolean feeding    = false;
+    private boolean feeding     = false;
     private boolean limiterOpen = false;
     private boolean hoodUp      = false;
 
-    private Pose p(double[] red) {
-        return isBlue()
-                ? pf.of(144 - red[0], 144 - red[1], red[2] + 180)
-                : pf.of(red[0], red[1], red[2]);
-    }
+    private final PoseFactory pf = PoseFactory.degrees();
 
-    private Pose ctrl(double[] red) {
-        return isBlue() ? pf.of(144 - red[0], 144 - red[1], 0) : pf.of(red[0], red[1], 0);
-    }
+    private Pose START_POS;
+    private Pose SHOOT_POS;
 
-    private void buildPaths() {
-        Pose start = p(START), f1a = p(F1_APPROACH);
-        Pose f1e = p(new double[]{F1_PUSH_X, F1_APPROACH[1], F1_APPROACH[2]});
-        Pose f2a = p(F2_APPROACH);
-        Pose f2e = p(new double[]{F2_APPROACH[0], F2_PUSH_Y, F2_APPROACH[2]});
-        Pose sh = p(SHOOT), pk = p(PARK);
+    public void autonomousPathUpdate() {
+        switch (pathState) {
 
-        toFlower1     = line(start, f1a).linear(start, f1a);
-        intakeFlower1 = line(f1a, f1e).tangent();
-        backOff1      = line(f1e, f1a).reverseTangent();
-        toShoot1      = curve(f1a, ctrl(C_TO_SHOOT_1), sh).reverseTangent();
-        toFlower2     = line(sh, f2a).constant(f2a);
-        intakeFlower2 = line(f2a, f2e).constant(f2e);
-        toShoot2      = curve(f2e, ctrl(C_TO_SHOOT_2), sh).linear(f2e, sh);
-        park          = line(sh, pk).reverseTangent();
-
-        startPose = start;
-        shootPose = sh;
-    }
-
-    private void updateAuto() {
-        switch (state) {
-            case SHOOT_PRELOAD:
+            case 0:
                 if (shotDone()) {
-                    follow(toFlower1, DRIVE_SPEED);
-                    go(State.TO_FLOWER_1);
+                    follow(paths.ToFlower1, DRIVE_SPEED);
+                    setPathState(10);
                 }
                 break;
 
-            case TO_FLOWER_1:
-                if (follower.completion() >= RAMP_DOWN_AT) rampDown = true;
+            case 10:
+                if (follower.parametricCompletion() >= RAMP_DOWN_AT) rampDown = true;
                 if (pathDone(PATH_TIMEOUT_SEC)) {
                     setIntake(true);
-                    follow(intakeFlower1, INTAKE_SPEED);
-                    go(State.INTAKE_FLOWER_1);
+                    follow(paths.IntakeFlower1, INTAKE_SPEED);
+                    setPathState(11);
                 }
                 break;
 
-            case INTAKE_FLOWER_1:
+            case 11:
                 if (pathDone(INTAKE_TIMEOUT_SEC)) {
                     follower.hold(follower.pose());
-                    go(State.DWELL_FLOWER_1);
+                    setPathState(12);
                 }
                 break;
 
-            case DWELL_FLOWER_1:
-                if (stateTimer.seconds() > INTAKE_DWELL_SEC) {
-                    follow(backOff1, DRIVE_SPEED);
-                    go(State.BACK_OFF_1);
+            case 12:
+                if (pathTimer.seconds() > INTAKE_DWELL_SEC) {
+                    follow(paths.BackOff1, DRIVE_SPEED);
+                    setPathState(13);
                 }
                 break;
 
-            case BACK_OFF_1:
+            case 13:
                 if (pathDone(PATH_TIMEOUT_SEC)) {
                     spinUp(SHOT_1_RPM);
-                    follow(toShoot1, DRIVE_SPEED);
-                    go(State.TO_SHOOT_1);
+                    follow(paths.ToShoot1, DRIVE_SPEED);
+                    setPathState(20);
                 }
                 break;
 
-            case TO_SHOOT_1:
-                if (intakeOn && follower.completion() >= INTAKE_OFF_AT) setIntake(false);
+            case 20:
+                if (intakeOn && follower.parametricCompletion() >= INTAKE_OFF_AT) setIntake(false);
                 if (pathDone(PATH_TIMEOUT_SEC)) {
                     setIntake(false);
-                    follower.hold(shootPose);
-                    go(State.SETTLE_1);
+                    follower.hold(SHOOT_POS);
+                    setPathState(21);
                 }
                 break;
 
-            case SETTLE_1:
-                if (stateTimer.seconds() > SETTLE_SEC) {
+            case 21:
+                if (pathTimer.seconds() > SETTLE_SEC) {
                     startShot(SHOT_1_RPM);
-                    go(State.SHOOT_1);
+                    setPathState(22);
                 }
                 break;
 
-            case SHOOT_1:
+            case 22:
                 if (shotDone()) {
-                    follow(toFlower2, DRIVE_SPEED);
-                    go(State.TO_FLOWER_2);
+                    spinUp(SHOT_2_RPM);
+                    follow(paths.ToFlower2, DRIVE_SPEED);
+                    setPathState(30);
                 }
                 break;
 
-            case TO_FLOWER_2:
-                if (follower.completion() >= RAMP_DOWN_AT) rampDown = true;
+            case 30:
+                if (follower.parametricCompletion() >= RAMP_DOWN_AT) rampDown = true;
                 if (pathDone(PATH_TIMEOUT_SEC)) {
                     setIntake(true);
-                    follow(intakeFlower2, INTAKE_SPEED);
-                    go(State.INTAKE_FLOWER_2);
+                    follow(paths.IntakeFlower2, INTAKE_SPEED);
+                    setPathState(31);
                 }
                 break;
 
-            case INTAKE_FLOWER_2:
+            case 31:
                 if (pathDone(INTAKE_TIMEOUT_SEC)) {
                     follower.hold(follower.pose());
-                    go(State.DWELL_FLOWER_2);
+                    setPathState(32);
                 }
                 break;
 
-            case DWELL_FLOWER_2:
-                if (stateTimer.seconds() > INTAKE_DWELL_SEC) {
+            case 32:
+                if (pathTimer.seconds() > INTAKE_DWELL_SEC) {
                     spinUp(SHOT_2_RPM);
-                    follow(toShoot2, DRIVE_SPEED);
-                    go(State.TO_SHOOT_2);
+                    follow(paths.ToShoot2, DRIVE_SPEED);
+                    setPathState(40);
                 }
                 break;
 
-            case TO_SHOOT_2:
-                if (intakeOn && follower.completion() >= INTAKE_OFF_AT) setIntake(false);
+            case 40:
+                if (intakeOn && follower.parametricCompletion() >= INTAKE_OFF_AT) setIntake(false);
                 if (pathDone(PATH_TIMEOUT_SEC)) {
                     setIntake(false);
-                    follower.hold(shootPose);
-                    go(State.SETTLE_2);
+                    follower.hold(SHOOT_POS);
+                    setPathState(41);
                 }
                 break;
 
-            case SETTLE_2:
-                if (stateTimer.seconds() > SETTLE_SEC) {
+            case 41:
+                if (pathTimer.seconds() > SETTLE_SEC) {
                     startShot(SHOT_2_RPM);
-                    go(State.SHOOT_2);
+                    setPathState(42);
                 }
                 break;
 
-            case SHOOT_2:
+            case 42:
                 if (shotDone()) {
-                    follow(park, DRIVE_SPEED);
-                    go(State.PARK);
+                    follow(paths.Park, DRIVE_SPEED);
+                    setPathState(50);
                 }
                 break;
 
-            case PARK:
+            case 50:
                 if (pathDone(PATH_TIMEOUT_SEC)) {
                     follower.hold(follower.pose());
-                    go(State.DONE);
+                    setPathState(99);
                 }
                 break;
 
-            case DONE:
+            case 99:
                 break;
         }
     }
 
-    private void updateShot() {
-        switch (shot) {
-            case SPINUP:
+    public void shotUpdate() {
+        switch (shotStage) {
+
+            case 0:
                 if (shooter.atSpeed() || shotTimer.seconds() > SPINUP_TIMEOUT_SEC) {
                     limiterOpen = true;
-                    setShot(ShotStage.LIMITER);
+                    setShotStage(1);
                 }
                 break;
-            case LIMITER:
+
+            case 1:
                 if (shotTimer.seconds() > Constant.AUTON_LIMITER_DELAY_SEC) {
                     feeding = true;
-                    setShot(ShotStage.FEED);
+                    setShotStage(2);
                 }
                 break;
-            case FEED:
+
+            case 2:
                 if (shotTimer.seconds() > FEED_TIME_SEC) {
                     feeding     = false;
                     limiterOpen = false;
                     hoodUp      = false;
                     targetRpm   = 0;
-                    setShot(ShotStage.IDLE);
+                    setShotStage(-1);
                 }
-                break;
-            case IDLE:
                 break;
         }
     }
@@ -288,11 +301,13 @@ public abstract class TwoTipAuton extends OpMode {
         hood.setPosition(Constant.HOOD_MIN_POS);
         ramp.setPosition(Constant.RAMP_UP_POS);
 
-        buildPaths();
+        START_POS = pose(59, 5.1276, 90);
+        SHOOT_POS = pose(55.12, 123.23, 275);
 
         follower = Constants.create(hardwareMap);
+        paths    = new Paths();
         if (follower != null) {
-            follower.setPose(startPose);
+            follower.setPose(START_POS);
             follower.update();
         }
     }
@@ -302,19 +317,19 @@ public abstract class TwoTipAuton extends OpMode {
         telemetry.addData("Auton", autonName());
         telemetry.addData("Follower", follower == null ? "NOT SET UP (Constants.create returned null)" : "ready");
         telemetry.addData("Start", "X=%.1f  Y=%.1f  H=%.0f",
-                startPose.x(), startPose.y(), Math.toDegrees(startPose.heading()));
+                START_POS.x(), START_POS.y(), Math.toDegrees(START_POS.heading()));
         telemetry.addData("RPM", "preload %.0f / shot1 %.0f / shot2 %.0f", PRELOAD_RPM, SHOT_1_RPM, SHOT_2_RPM);
         telemetry.update();
     }
 
     @Override
     public void start() {
-        matchTimer.reset();
+        opmodeTimer.reset();
         if (follower == null) return;
-        follower.setPose(startPose);
-        follower.hold(startPose);
+        follower.setPose(START_POS);
+        follower.hold(START_POS);
         startShot(PRELOAD_RPM);
-        go(State.SHOOT_PRELOAD);
+        setPathState(0);
     }
 
     @Override
@@ -326,8 +341,8 @@ public abstract class TwoTipAuton extends OpMode {
         }
 
         follower.update();
-        updateAuto();
-        updateShot();
+        autonomousPathUpdate();
+        shotUpdate();
 
         shooter.setTargetRpm(targetRpm);
         shooter.update();
@@ -337,17 +352,19 @@ public abstract class TwoTipAuton extends OpMode {
         intake.setPower(intakeOn || feeding ? 1.0 : 0.0);
         transfer.setPower(feeding ? 1.0 : 0.0);
 
-        Pose pose = follower.pose();
-        Field.saveAutonPose(false, pose.x(), pose.y(), Math.toDegrees(pose.heading()));
+        Pose p = follower.pose();
+        Field.saveAutonPose(false, p.x(), p.y(), Math.toDegrees(p.heading()));
 
-        telemetry.addData("State",       state);
-        telemetry.addData("Shot",        shot);
-        telemetry.addData("Busy / Done", "%b / %.2f", follower.isBusy(), follower.completion());
+        telemetry.addData("Path State",  pathState);
+        telemetry.addData("Shot Stage",  shotStage);
+        telemetry.addData("Path Busy",   follower.isBusy());
+        telemetry.addData("Path Done",   "%.2f", follower.parametricCompletion());
         telemetry.addData("Shooter RPM", "%.0f / %.0f", shooter.velocityRpm, shooter.targetRpm);
         telemetry.addData("Intake",      intakeOn || feeding);
         telemetry.addData("Ramp",        rampDown ? "DOWN" : "UP");
-        telemetry.addData("Pose",        "X=%.1f  Y=%.1f  H=%.1f", pose.x(), pose.y(), Math.toDegrees(pose.heading()));
-        telemetry.addData("Time",        "%.1f", matchTimer.seconds());
+        telemetry.addData("Drive Pos",   "X=%.1f  Y=%.1f", p.x(), p.y());
+        telemetry.addData("Heading",     "%.1f", Math.toDegrees(p.heading()));
+        telemetry.addData("Time",        "%.1f", opmodeTimer.seconds());
         telemetry.update();
     }
 
@@ -359,17 +376,26 @@ public abstract class TwoTipAuton extends OpMode {
         limiter.setPosition(Constant.LIMITER_CLOSED);
     }
 
+    public void setPathState(int pState) {
+        pathState = pState;
+        pathTimer.reset();
+    }
+
+    public void setShotStage(int sStage) {
+        shotStage = sStage;
+        shotTimer.reset();
+    }
+
     private void follow(Path path, double speed) {
         follower.follow(path.with(Constants.foresightConfig.maxPathSpeed.at(speed)));
     }
 
     private boolean pathDone(double timeoutSec) {
-        return stateTimer.seconds() > 0.1 && (!follower.isBusy() || stateTimer.seconds() > timeoutSec);
+        return pathTimer.seconds() > 0.1 && (!follower.isBusy() || pathTimer.seconds() > timeoutSec);
     }
 
-    private void go(State next) {
-        state = next;
-        stateTimer.reset();
+    private boolean shotDone() {
+        return shotStage == -1;
     }
 
     private void setIntake(boolean on) {
@@ -385,15 +411,18 @@ public abstract class TwoTipAuton extends OpMode {
     private void startShot(double rpm) {
         spinUp(rpm);
         setIntake(false);
-        setShot(ShotStage.SPINUP);
+        setShotStage(0);
     }
 
-    private boolean shotDone() {
-        return shot == ShotStage.IDLE;
+    private Pose pose(double x, double y, double heading) {
+        return isBlue() ? pf.of(144 - x, 144 - y, heading + 180) : pf.of(x, y, heading);
     }
 
-    private void setShot(ShotStage s) {
-        shot = s;
-        shotTimer.reset();
+    private Pose pose(double x, double y) {
+        return pose(x, y, 0);
+    }
+
+    private double deg(double heading) {
+        return Math.toRadians(isBlue() ? heading + 180 : heading);
     }
 }
