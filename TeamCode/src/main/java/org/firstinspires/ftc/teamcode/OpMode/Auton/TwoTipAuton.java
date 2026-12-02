@@ -22,7 +22,7 @@ import org.firstinspires.ftc.teamcode.OpMode.TeleOp.SubSystem.Shooter;
 @Config
 public abstract class TwoTipAuton extends OpMode {
 
-    public static double PRELOAD_RPM = 3650;
+    public static double PRELOAD_RPM = 3625;
     public static double SHOT_1_RPM  = 3550;
     public static double SHOT_2_RPM  = 3550;
 
@@ -30,7 +30,7 @@ public abstract class TwoTipAuton extends OpMode {
     public static double INTAKE_SPEED = 0.4;
 
     public static double F1_PUSH_X = 8;
-    public static double F2_PUSH_Y = 128;
+    public static double F2_PUSH_Y = 130;
 
     public static double SPINUP_TIMEOUT_SEC = 3.0;
     public static double FEED_TIME_SEC      = 1.5;
@@ -39,7 +39,7 @@ public abstract class TwoTipAuton extends OpMode {
     public static double PATH_TIMEOUT_SEC   = 5.0;
     public static double INTAKE_TIMEOUT_SEC = 2.0;
     public static double INTAKE_OFF_AT      = 0.3;
-    public static double RAMP_DOWN_AT       = 0.3;
+    public static double RAMP_DOWN_AT       = 0.1;
 
     protected abstract boolean isBlue();
 
@@ -59,37 +59,37 @@ public abstract class TwoTipAuton extends OpMode {
             ToFlower1 = curve(
                     pose(59, 5.1276),
                     pose(45.3728, 47.547),
-                    pose(20, 46.61)
+                    pose(22, 46.61)
             ).linear(deg(90), deg(180));
 
             IntakeFlower1 = line(
-                    pose(20, 46.61),
+                    pose(22, 46.61),
                     pose(F1_PUSH_X, 46.61)
             ).tangent();
 
             BackOff1 = line(
                     pose(F1_PUSH_X, 46.61),
-                    pose(20, 46.61)
+                    pose(22, 46.61)
             ).reverseTangent();
 
             ToShoot1 = curve(
-                    pose(20, 46.61),
+                    pose(22, 46.61),
                     pose(27.686, 92.0263),
                     pose(55.12, 123.23)
             ).reverseTangent();
 
             ToFlower2 = line(
                     pose(55.12, 123.23),
-                    pose(50, 115)
+                    pose(51.5, 115)
             ).constant(deg(90));
 
             IntakeFlower2 = line(
-                    pose(50, 115),
-                    pose(50, F2_PUSH_Y)
+                    pose(51.5, 115),
+                    pose(51.5, F2_PUSH_Y)
             ).constant(deg(90));
 
             ToShoot2 = curve(
-                    pose(50, F2_PUSH_Y),
+                    pose(51.5, F2_PUSH_Y),
                     pose(52.596, 122.6671),
                     pose(55.12, 123.23)
             ).linear(deg(90), deg(275));
