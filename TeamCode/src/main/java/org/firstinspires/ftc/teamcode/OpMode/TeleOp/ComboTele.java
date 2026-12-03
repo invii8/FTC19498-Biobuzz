@@ -134,8 +134,8 @@ public class ComboTele extends OpMode {
         if (gamepad1.leftBumperWasPressed() && !gamepad1.right_bumper) rampDown = !rampDown;
 
         //Ramp adjustments
-        if (gamepad1.dpadRightWasPressed()) RAMP_DOWN_POS -= 0.01; RAMP_UP_POS -= 0.01;
-        if (gamepad1.dpadLeftWasPressed()) RAMP_DOWN_POS += 0.01; RAMP_UP_POS += 0.01;
+        if (gamepad1.dpadRightWasPressed()) {RAMP_DOWN_POS -= 0.01; RAMP_UP_POS -= 0.01;}
+        if (gamepad1.dpadLeftWasPressed()) {RAMP_DOWN_POS += 0.01; RAMP_UP_POS += 0.01;}
 
         boolean blue = Constant.ALLIANCE_BLUE;
         drive.update();
