@@ -10,7 +10,9 @@ import com.qualcomm.hardware.limelightvision.LLResultTypes;
 import com.qualcomm.hardware.limelightvision.Limelight3A;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.hardware.DcMotor;
+import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
+import com.qualcomm.robotcore.hardware.Gamepad;
 import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
@@ -41,6 +43,12 @@ public class ComboTele extends OpMode {
     public static boolean WAIT_FOR_AIM        = true;
     public static double MAX_STALENESS_MS     = 100;
 
+    // intake stall detection (tune on dashboard while watching "Intake Vel" telemetry)
+    // measured: 0 pollen ~1680, 1 ~1180, 2 ~800, 3 ~660, 4 ~350 tps (noise +-40). used 500 so it sits between 3 and 4.
+    public static double INTAKE_STALL_VEL_TPS   = 460;   // below this encoder tps while powered = full (4 pollen)
+    public static double INTAKE_SPINUP_SEC      = 0.3;   // ignore stall right after the intake turns on
+    public static double INTAKE_STALL_CONFIRM_SEC = 0.15; // must look stalled this long before buzzing
+
     private static final int[] RED_TOP_TAGS     = {32, 31};
     private static final int[] RED_BOTTOM_TAGS  = {35, 36};
     private static final int[] BLUE_TOP_TAGS    = {44, 43};
@@ -58,7 +66,13 @@ public class ComboTele extends OpMode {
 
     private MecanumDrive drive;
     private Shooter shooter;
-    private DcMotor intake, transfer;
+    private DcMotorEx intake;
+    private DcMotor transfer;
+    private final ElapsedTime intakeOnTimer = new ElapsedTime();
+    private final ElapsedTime intakeStallTimer = new ElapsedTime();
+    private boolean intakeWasOn = false;
+    private boolean intakeLooksStalled = false;
+    private boolean intakeStalled = false;
     private Servo limiter;
     private Servo hood;
     private Servo ramp;
@@ -76,7 +90,7 @@ public class ComboTele extends OpMode {
         drive = new MecanumDrive(hardwareMap);
         shooter = new Shooter(hardwareMap);
 
-        intake   = hardwareMap.get(DcMotor.class, Constant.INTAKE);
+        intake   = hardwareMap.get(DcMotorEx.class, Constant.INTAKE);
         transfer = hardwareMap.get(DcMotor.class, Constant.TRANSFER);
         intake.setDirection(DcMotorSimple.Direction.REVERSE);
         transfer.setDirection(DcMotorSimple.Direction.REVERSE);
@@ -227,8 +241,12 @@ public class ComboTele extends OpMode {
         boolean feeding = limiterOpen && limiterTimer.seconds() >= TRANSFER_DELAY_SEC;
 
         ramp.setPosition(rampDown ? RAMP_DOWN_POS : RAMP_UP_POS);
-        intake.setPower(intakeHeld || feeding || rampDown ? 1.0 : 0.0);
+        boolean intakeOn = intakeHeld || feeding || rampDown;
+        intake.setPower(intakeOn ? 1.0 : 0.0);
         transfer.setPower(feeding ? 1.0 : 0.0);
+
+        double intakeVel = intake.getVelocity();
+        updateIntakeStall(intakeOn, intakeVel);
 
         double driveY = -gamepad1.left_stick_y;
         double driveX = gamepad1.left_stick_x;
@@ -249,7 +267,9 @@ public class ComboTele extends OpMode {
         telemetry.addData("Goal Dist (in)", odoOk ? String.format("%.1f", goalDist) : "n/a");
         telemetry.addData("Shoot RPM", "%.0f  (%s)", shootRpm, useTable ? "table, trim " + (int) Constant.SHOOT_TABLE_TRIM_RPM : "fixed");
         telemetry.addData("Field Centric", fieldCentric);
-        telemetry.addData("Intake", intakeHeld || feeding || rampDown);
+        telemetry.addData("Intake", intakeOn);
+        telemetry.addData("Intake Vel (tps)", "%.0f", intakeVel);
+        telemetry.addData("Intake Stalled (full)", intakeStalled);
         telemetry.addData("Transfer", feeding);
         telemetry.addData("Shooter RPM", "%.0f / %.0f", shooter.velocityRpm, shooter.targetRpm);
         telemetry.addData("Drive Pos", "X=%.1f  Y=%.1f", drive.botX, drive.botY);
@@ -304,6 +324,24 @@ public class ComboTele extends OpMode {
         tagIds = useTop ? topIds : bottomIds;
     }
 
+    // buzzes controller once each time the intake goes from spinning to stalled
+    private void updateIntakeStall(boolean on, double velTps) {
+        if (on && !intakeWasOn) intakeOnTimer.reset();
+        intakeWasOn = on;
+
+        boolean looksStalled = on
+                && intakeOnTimer.seconds() > INTAKE_SPINUP_SEC
+                && Math.abs(velTps) < INTAKE_STALL_VEL_TPS;
+
+        if (looksStalled && !intakeLooksStalled) intakeStallTimer.reset();
+        intakeLooksStalled = looksStalled;
+
+        boolean stalled = looksStalled && intakeStallTimer.seconds() > INTAKE_STALL_CONFIRM_SEC;
+        if (stalled && !intakeStalled) gamepad1.rumble(1.0, 1.0, Gamepad.RUMBLE_DURATION_CONTINUOUS);
+        if (!stalled && intakeStalled) gamepad1.stopRumble();
+        intakeStalled = stalled;
+    }
+
     private static double wrap180(double deg) {
         return ((deg + 180) % 360 + 360) % 360 - 180;
     }
@@ -322,6 +360,7 @@ public class ComboTele extends OpMode {
         drive.stop();
         shooter.stop();
         intake.setPower(0);
+        gamepad1.stopRumble();
         transfer.setPower(0);
         if (limelight != null) limelight.stop();
     }
