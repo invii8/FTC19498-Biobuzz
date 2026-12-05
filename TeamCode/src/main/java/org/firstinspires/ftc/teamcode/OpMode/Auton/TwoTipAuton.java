@@ -37,7 +37,7 @@ public abstract class TwoTipAuton extends OpMode {
     public static double INTAKE_DWELL_SEC   = 0.3;
     public static double SETTLE_SEC         = 0.6;
     public static double PATH_TIMEOUT_SEC   = 5.0;
-    public static double INTAKE_TIMEOUT_SEC = 4.0;
+    public static double INTAKE_TIMEOUT_SEC = 3.0;
     public static double INTAKE_OFF_AT      = 0.3;
     public static double RAMP_DOWN_AT       = 0.1;
 
@@ -59,37 +59,37 @@ public abstract class TwoTipAuton extends OpMode {
             ToFlower1 = curve(
                     pose(59, 5.1276),
                     pose(45.3728, 47.547),
-                    pose(22, 46.61)
+                    pose(22, 47)
             ).linear(deg(90), deg(180));
 
             IntakeFlower1 = line(
-                    pose(22, 46.61),
+                    pose(22, 47),
                     pose(F1_PUSH_X, 46.61)
             ).tangent();
 
             BackOff1 = line(
-                    pose(F1_PUSH_X, 46.61),
-                    pose(22, 46.61)
+                    pose(F1_PUSH_X, 47),
+                    pose(22, 47)
             ).reverseTangent();
 
             ToShoot1 = curve(
-                    pose(22, 46.61),
+                    pose(22, 47),
                     pose(27.686, 92.0263),
                     pose(55.12, 123.23)
             ).reverseTangent();
 
             ToFlower2 = line(
                     pose(55.12, 123.23),
-                    pose(51.5, 110)
+                    pose(48.5, 110)
             ).constant(deg(90));
 
             IntakeFlower2 = line(
-                    pose(51.5, 110),
-                    pose(51.5, F2_PUSH_Y)
+                    pose(48.5, 110),
+                    pose(48.5, F2_PUSH_Y)
             ).constant(deg(90));
 
             ToShoot2 = curve(
-                    pose(51.5, F2_PUSH_Y),
+                    pose(48.5, F2_PUSH_Y),
                     pose(52.596, 122.6671),
                     pose(55.12, 123.23)
             ).linear(deg(90), deg(275));

@@ -85,7 +85,7 @@ public class ShooterTuner extends OpMode {
         if (gamepad1.aWasPressed()) running = true;
         if (gamepad1.bWasPressed()) running = false;
         if (gamepad1.leftBumperWasPressed()) feeding = !feeding;
-        if (gamepad1.dpadUpWasPressed())   Constant.SHOOTER_TARGET_RPM += 50;
+        if (gamepad1.dpadUpWasPressed())   Constant.SHOOTER_TARGET_RPM += 25;
         if (gamepad1.dpadDownWasPressed()) Constant.SHOOTER_TARGET_RPM = Math.max(0, Constant.SHOOTER_TARGET_RPM - 50);
         if (gamepad1.dpadRightWasPressed()) Constant.TUNER_HOOD_POS = Math.min(1, Constant.TUNER_HOOD_POS + 0.005);
         if (gamepad1.dpadLeftWasPressed())  Constant.TUNER_HOOD_POS = Math.max(0, Constant.TUNER_HOOD_POS - 0.005);
