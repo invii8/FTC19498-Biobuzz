@@ -65,7 +65,7 @@ public class Constant {
     public static boolean SHOOTER_BOOST       = true;
     public static double  SHOOTER_BOOST_BELOW_RPM = 100;
 
-    public static double SHOOTER_IDLE_RPM  = 3550;
+    public static double SHOOTER_IDLE_RPM  = 3400;
     public static double SHOOTER_SHOOT_RPM = 3550;
     public static double SHOOTER_TARGET_RPM    = 3000;
     public static double SHOOTER_TOLERANCE_RPM = 100;

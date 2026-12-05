@@ -22,7 +22,7 @@ import org.firstinspires.ftc.teamcode.OpMode.TeleOp.SubSystem.Shooter;
 @Config
 public abstract class TwoTipAuton extends OpMode {
 
-    public static double PRELOAD_RPM = 3625;
+    public static double PRELOAD_RPM = 3600;
     public static double SHOT_1_RPM  = 3550;
     public static double SHOT_2_RPM  = 3550;
 
@@ -37,7 +37,7 @@ public abstract class TwoTipAuton extends OpMode {
     public static double INTAKE_DWELL_SEC   = 0.3;
     public static double SETTLE_SEC         = 0.6;
     public static double PATH_TIMEOUT_SEC   = 5.0;
-    public static double INTAKE_TIMEOUT_SEC = 2.0;
+    public static double INTAKE_TIMEOUT_SEC = 4.0;
     public static double INTAKE_OFF_AT      = 0.3;
     public static double RAMP_DOWN_AT       = 0.1;
 
@@ -80,11 +80,11 @@ public abstract class TwoTipAuton extends OpMode {
 
             ToFlower2 = line(
                     pose(55.12, 123.23),
-                    pose(51.5, 115)
+                    pose(51.5, 110)
             ).constant(deg(90));
 
             IntakeFlower2 = line(
-                    pose(51.5, 115),
+                    pose(51.5, 110),
                     pose(51.5, F2_PUSH_Y)
             ).constant(deg(90));
 
