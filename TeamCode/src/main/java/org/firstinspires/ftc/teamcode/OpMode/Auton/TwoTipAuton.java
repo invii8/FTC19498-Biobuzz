@@ -22,12 +22,12 @@ import org.firstinspires.ftc.teamcode.OpMode.TeleOp.SubSystem.Shooter;
 @Config
 public abstract class TwoTipAuton extends OpMode {
 
-    public static double PRELOAD_RPM = 3600;
-    public static double SHOT_1_RPM  = 3550;
-    public static double SHOT_2_RPM  = 3550;
+    public static double PRELOAD_RPM = 3575;
+    public static double SHOT_1_RPM  = 3525;
+    public static double SHOT_2_RPM  = 3525;
 
     public static double DRIVE_SPEED  = 1.0;
-    public static double INTAKE_SPEED = 0.4;
+    public static double INTAKE_SPEED = 0.6;
 
     public static double F1_PUSH_X = 8;
     public static double F2_PUSH_Y = 130;
