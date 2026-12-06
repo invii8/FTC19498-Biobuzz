@@ -27,7 +27,7 @@ public abstract class TwoTipAuton extends OpMode {
     public static double SHOT_2_RPM  = 3525;
 
     public static double DRIVE_SPEED  = 1.0;
-    public static double INTAKE_SPEED = 0.6;
+    public static double INTAKE_SPEED = 0.4;
 
     public static double F1_PUSH_X = 8;
     public static double F2_PUSH_Y = 130;
@@ -40,6 +40,13 @@ public abstract class TwoTipAuton extends OpMode {
     public static double INTAKE_TIMEOUT_SEC = 3.0;
     public static double INTAKE_OFF_AT      = 0.3;
     public static double RAMP_DOWN_AT       = 0.1;
+
+    // sideways wiggle at the end of flower push to catch pollen when the bot lands off-center
+    public static boolean WIGGLE_F1      = true;
+    public static boolean WIGGLE_F2      = true;
+    public static double  WIGGLE_IN      = 6.0;   // each side of center
+    public static double  WIGGLE_LEG_SEC = 1;   // time per (left, right, back to center)
+
 
     protected abstract boolean isBlue();
 
@@ -64,7 +71,7 @@ public abstract class TwoTipAuton extends OpMode {
 
             IntakeFlower1 = line(
                     pose(22, 47),
-                    pose(F1_PUSH_X, 46.61)
+                    pose(F1_PUSH_X, 47)
             ).tangent();
 
             BackOff1 = line(
@@ -78,10 +85,11 @@ public abstract class TwoTipAuton extends OpMode {
                     pose(55.12, 123.23)
             ).reverseTangent();
 
-            ToFlower2 = line(
+            ToFlower2 = curve(
                     pose(55.12, 123.23),
+                    pose(51.81, 116.615),   //midpoint
                     pose(48.5, 110)
-            ).constant(deg(90));
+            ).linear(deg(275), deg(90));
 
             IntakeFlower2 = line(
                     pose(48.5, 110),
@@ -125,6 +133,10 @@ public abstract class TwoTipAuton extends OpMode {
 
     private Pose START_POS;
     private Pose SHOOT_POS;
+    private double f2StartX = Double.NaN, f2EndX = Double.NaN;
+    private int wiggleStage = -1;
+    private Pose wiggleCenter;
+    private final ElapsedTime wiggleTimer = new ElapsedTime();
 
     public void autonomousPathUpdate() {
         switch (pathState) {
@@ -147,13 +159,13 @@ public abstract class TwoTipAuton extends OpMode {
 
             case 11:
                 if (pathDone(INTAKE_TIMEOUT_SEC)) {
-                    follower.hold(follower.pose());
+                    startWiggle(WIGGLE_F1);
                     setPathState(12);
                 }
                 break;
 
             case 12:
-                if (pathTimer.seconds() > INTAKE_DWELL_SEC) {
+                if (wiggleDone() && wiggleTimer.seconds() > INTAKE_DWELL_SEC) {
                     follow(paths.BackOff1, DRIVE_SPEED);
                     setPathState(13);
                 }
@@ -194,6 +206,7 @@ public abstract class TwoTipAuton extends OpMode {
             case 30:
                 if (follower.parametricCompletion() >= RAMP_DOWN_AT) rampDown = true;
                 if (pathDone(PATH_TIMEOUT_SEC)) {
+                    f2StartX = follower.pose().x();
                     setIntake(true);
                     follow(paths.IntakeFlower2, INTAKE_SPEED);
                     setPathState(31);
@@ -202,13 +215,14 @@ public abstract class TwoTipAuton extends OpMode {
 
             case 31:
                 if (pathDone(INTAKE_TIMEOUT_SEC)) {
-                    follower.hold(follower.pose());
+                    f2EndX = follower.pose().x();
+                    startWiggle(WIGGLE_F2);
                     setPathState(32);
                 }
                 break;
 
             case 32:
-                if (pathTimer.seconds() > INTAKE_DWELL_SEC) {
+                if (wiggleDone() && wiggleTimer.seconds() > INTAKE_DWELL_SEC) {
                     spinUp(SHOT_2_RPM);
                     follow(paths.ToShoot2, DRIVE_SPEED);
                     setPathState(40);
@@ -342,6 +356,7 @@ public abstract class TwoTipAuton extends OpMode {
 
         follower.update();
         autonomousPathUpdate();
+        wiggleUpdate();
         shotUpdate();
 
         shooter.setTargetRpm(targetRpm);
@@ -392,6 +407,42 @@ public abstract class TwoTipAuton extends OpMode {
 
     private boolean pathDone(double timeoutSec) {
         return pathTimer.seconds() > 0.1 && (!follower.isBusy() || pathTimer.seconds() > timeoutSec);
+    }
+
+    //hold the push end pose, if enabled, step left, then right, then back to center
+    //wiggleTimer restarts when the bot is told to sit at center so dwell counts from there
+    private void startWiggle(boolean enabled) {
+        wiggleCenter = follower.pose();
+        wiggleTimer.reset();
+        if (!enabled) {
+            follower.hold(wiggleCenter);
+            wiggleStage = -1;
+            return;
+        }
+        follower.hold(sideways(wiggleCenter, WIGGLE_IN));
+        wiggleStage = 0;
+    }
+
+    private void wiggleUpdate() {
+        if (wiggleStage < 0 || wiggleTimer.seconds() < WIGGLE_LEG_SEC) return;
+        wiggleTimer.reset();
+        if (wiggleStage == 0) {
+            follower.hold(sideways(wiggleCenter, -WIGGLE_IN));
+            wiggleStage = 1;
+        } else {
+            follower.hold(wiggleCenter);
+            wiggleStage = -1;
+        }
+    }
+
+    private boolean wiggleDone() {
+        return wiggleStage == -1;
+    }
+
+    //shift a pose sideways relative to its own heading (positive = robot-left).
+    private Pose sideways(Pose c, double leftIn) {
+        double h = c.heading();
+        return new Pose(c.x() - Math.sin(h) * leftIn, c.y() + Math.cos(h) * leftIn, h);
     }
 
     private boolean shotDone() {
