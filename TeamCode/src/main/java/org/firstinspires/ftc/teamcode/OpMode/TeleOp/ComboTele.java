@@ -49,10 +49,10 @@ public class ComboTele extends OpMode {
     public static double INTAKE_SPINUP_SEC      = 0.3;   // ignore stall right after the intake turns on
     public static double INTAKE_STALL_CONFIRM_SEC = 0.15; // must look stalled this long before buzzing
 
-    private static final int[] RED_TOP_TAGS     = {32, 31};
-    private static final int[] RED_BOTTOM_TAGS  = {35, 36};
-    private static final int[] BLUE_TOP_TAGS    = {44, 43};
-    private static final int[] BLUE_BOTTOM_TAGS = {39, 40};
+    private static final int[] RED_BOTTOM_TAGS     = {32, 31};
+    private static final int[] RED_TOP_TAGS  = {35, 36};
+    private static final int[] BLUE_BOTTOM_TAGS    = {44, 43};
+    private static final int[] BLUE_TOP_TAGS = {39, 40};
 
     private Limelight3A limelight;
     private boolean limelightEnabled = true;

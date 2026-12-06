@@ -35,10 +35,10 @@
 //    public static boolean WAIT_FOR_AIM     = true;
 //    public static double MAX_STALENESS_MS  = 100;
 //
-//    private static final int[] RED_TOP_TAGS     = {32, 31};
-//    private static final int[] RED_BOTTOM_TAGS  = {35, 36};
-//    private static final int[] BLUE_TOP_TAGS    = {44, 43};
-//    private static final int[] BLUE_BOTTOM_TAGS = {39, 40};
+//    private static final int[] RED_BOTTOM_TAGS     = {32, 31};
+//    private static final int[] RED_TOP_TAGS  = {35, 36};
+//    private static final int[] BLUE_BOTTOM_TAGS    = {44, 43};
+//    private static final int[] BLUE_TOP_TAGS = {39, 40};
 //
 //    private Limelight3A limelight;
 //    private boolean tagVisible = false;
