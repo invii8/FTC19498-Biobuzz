@@ -22,12 +22,24 @@ import org.firstinspires.ftc.teamcode.OpMode.TeleOp.SubSystem.Shooter;
 @Config
 public abstract class TwoTipAuton extends OpMode {
 
-    public static double PRELOAD_RPM = 3575;
+    public static double PRELOAD_RPM = 3550;
     public static double SHOT_1_RPM  = 3525;
     public static double SHOT_2_RPM  = 3525;
 
     public static double DRIVE_SPEED  = 1.0;
-    public static double INTAKE_SPEED = 0.4;
+    public static double INTAKE_SPEED = 0.6;
+
+    // slower flower approaches (separate per flower so each can be tuned on its own)
+    public static double F1_APPROACH_SPEED = 0.5;   // drive from start to flower 1 line-up (was DRIVE_SPEED 1.0)
+    public static double F1_INTAKE_SPEED   = 0.3;   // push into flower 1 (was INTAKE_SPEED 0.6)
+    public static double F2_APPROACH_SPEED = 0.5;   // drive from shoot spot to flower 2 line-up (was DRIVE_SPEED 1.0)
+    public static double F2_INTAKE_SPEED   = 0.3;   // push into flower 2 (was INTAKE_SPEED 0.6)
+
+    // after each flower: back straight out, then sit still, intake on and ramp down the whole time
+    public static double BACKUP_IN          = 3.0;   // how far to back away from the flower
+    public static double BACKUP_TOL_IN      = 0.5;   // close enough to the backup spot
+    public static double BACKUP_TIMEOUT_SEC = 1.0;   // give up on reaching it after this long
+    public static double BACKUP_STOP_SEC    = 0.5;   // time stopped (still intaking) before moving on
 
     public static double F1_PUSH_X = 8;
     public static double F2_PUSH_Y = 130;
@@ -40,13 +52,6 @@ public abstract class TwoTipAuton extends OpMode {
     public static double INTAKE_TIMEOUT_SEC = 3.0;
     public static double INTAKE_OFF_AT      = 0.3;
     public static double RAMP_DOWN_AT       = 0.1;
-
-    // sideways wiggle at the end of flower push to catch pollen when the bot lands off-center
-    public static boolean WIGGLE_F1      = true;
-    public static boolean WIGGLE_F2      = true;
-    public static double  WIGGLE_IN      = 6.0;   // each side of center
-    public static double  WIGGLE_LEG_SEC = 1;   // time per (left, right, back to center)
-
 
     protected abstract boolean isBlue();
 
@@ -71,7 +76,7 @@ public abstract class TwoTipAuton extends OpMode {
 
             IntakeFlower1 = line(
                     pose(22, 47),
-                    pose(F1_PUSH_X, 47)
+                    pose(F1_PUSH_X, 46.61)
             ).tangent();
 
             BackOff1 = line(
@@ -85,11 +90,10 @@ public abstract class TwoTipAuton extends OpMode {
                     pose(55.12, 123.23)
             ).reverseTangent();
 
-            ToFlower2 = curve(
+            ToFlower2 = line(
                     pose(55.12, 123.23),
-                    pose(51.81, 116.615),   //midpoint
                     pose(48.5, 110)
-            ).linear(deg(275), deg(90));
+            ).constant(deg(90));
 
             IntakeFlower2 = line(
                     pose(48.5, 110),
@@ -133,17 +137,14 @@ public abstract class TwoTipAuton extends OpMode {
 
     private Pose START_POS;
     private Pose SHOOT_POS;
-    private double f2StartX = Double.NaN, f2EndX = Double.NaN;
-    private int wiggleStage = -1;
-    private Pose wiggleCenter;
-    private final ElapsedTime wiggleTimer = new ElapsedTime();
+    private Pose backupPose;
 
     public void autonomousPathUpdate() {
         switch (pathState) {
 
             case 0:
                 if (shotDone()) {
-                    follow(paths.ToFlower1, DRIVE_SPEED);
+                    follow(paths.ToFlower1, F1_APPROACH_SPEED);
                     setPathState(10);
                 }
                 break;
@@ -152,26 +153,40 @@ public abstract class TwoTipAuton extends OpMode {
                 if (follower.parametricCompletion() >= RAMP_DOWN_AT) rampDown = true;
                 if (pathDone(PATH_TIMEOUT_SEC)) {
                     setIntake(true);
-                    follow(paths.IntakeFlower1, INTAKE_SPEED);
+                    follow(paths.IntakeFlower1, F1_INTAKE_SPEED);
                     setPathState(11);
                 }
                 break;
 
             case 11:
                 if (pathDone(INTAKE_TIMEOUT_SEC)) {
-                    startWiggle(WIGGLE_F1);
+                    follower.hold(follower.pose());
                     setPathState(12);
                 }
                 break;
 
             case 12:
-                if (wiggleDone() && wiggleTimer.seconds() > INTAKE_DWELL_SEC) {
-                    follow(paths.BackOff1, DRIVE_SPEED);
+                if (pathTimer.seconds() > INTAKE_DWELL_SEC) {
+                    startBackup(paths.IntakeFlower1);
                     setPathState(13);
                 }
                 break;
 
-            case 13:
+            case 13: // backing out of flower 1, still intaking
+                if (backupDone()) {
+                    follower.hold(follower.pose());
+                    setPathState(14);
+                }
+                break;
+
+            case 14: // stopped, still intaking
+                if (pathTimer.seconds() > BACKUP_STOP_SEC) {
+                    follow(paths.BackOff1, DRIVE_SPEED);
+                    setPathState(15);
+                }
+                break;
+
+            case 15:
                 if (pathDone(PATH_TIMEOUT_SEC)) {
                     spinUp(SHOT_1_RPM);
                     follow(paths.ToShoot1, DRIVE_SPEED);
@@ -198,7 +213,7 @@ public abstract class TwoTipAuton extends OpMode {
             case 22:
                 if (shotDone()) {
                     spinUp(SHOT_2_RPM);
-                    follow(paths.ToFlower2, DRIVE_SPEED);
+                    follow(paths.ToFlower2, F2_APPROACH_SPEED);
                     setPathState(30);
                 }
                 break;
@@ -206,23 +221,35 @@ public abstract class TwoTipAuton extends OpMode {
             case 30:
                 if (follower.parametricCompletion() >= RAMP_DOWN_AT) rampDown = true;
                 if (pathDone(PATH_TIMEOUT_SEC)) {
-                    f2StartX = follower.pose().x();
                     setIntake(true);
-                    follow(paths.IntakeFlower2, INTAKE_SPEED);
+                    follow(paths.IntakeFlower2, F2_INTAKE_SPEED);
                     setPathState(31);
                 }
                 break;
 
             case 31:
                 if (pathDone(INTAKE_TIMEOUT_SEC)) {
-                    f2EndX = follower.pose().x();
-                    startWiggle(WIGGLE_F2);
+                    follower.hold(follower.pose());
                     setPathState(32);
                 }
                 break;
 
             case 32:
-                if (wiggleDone() && wiggleTimer.seconds() > INTAKE_DWELL_SEC) {
+                if (pathTimer.seconds() > INTAKE_DWELL_SEC) {
+                    startBackup(paths.IntakeFlower2);
+                    setPathState(33);
+                }
+                break;
+
+            case 33: // backing out of flower 2, still intaking
+                if (backupDone()) {
+                    follower.hold(follower.pose());
+                    setPathState(34);
+                }
+                break;
+
+            case 34: // stopped, still intaking
+                if (pathTimer.seconds() > BACKUP_STOP_SEC) {
                     spinUp(SHOT_2_RPM);
                     follow(paths.ToShoot2, DRIVE_SPEED);
                     setPathState(40);
@@ -356,7 +383,6 @@ public abstract class TwoTipAuton extends OpMode {
 
         follower.update();
         autonomousPathUpdate();
-        wiggleUpdate();
         shotUpdate();
 
         shooter.setTargetRpm(targetRpm);
@@ -409,40 +435,21 @@ public abstract class TwoTipAuton extends OpMode {
         return pathTimer.seconds() > 0.1 && (!follower.isBusy() || pathTimer.seconds() > timeoutSec);
     }
 
-    //hold the push end pose, if enabled, step left, then right, then back to center
-    //wiggleTimer restarts when the bot is told to sit at center so dwell counts from there
-    private void startWiggle(boolean enabled) {
-        wiggleCenter = follower.pose();
-        wiggleTimer.reset();
-        if (!enabled) {
-            follower.hold(wiggleCenter);
-            wiggleStage = -1;
-            return;
-        }
-        follower.hold(sideways(wiggleCenter, WIGGLE_IN));
-        wiggleStage = 0;
+    // Back straight away from the flower by BACKUP_IN, keeping the push heading.
+    // Intake and ramp are left as they are (on / down from the push).
+    private void startBackup(Path push) {
+        Pose p = follower.pose();
+        double h = push.endPose().heading();
+        backupPose = new Pose(
+                p.x() - Math.cos(h) * BACKUP_IN,
+                p.y() - Math.sin(h) * BACKUP_IN,
+                h);
+        follower.hold(backupPose);
     }
 
-    private void wiggleUpdate() {
-        if (wiggleStage < 0 || wiggleTimer.seconds() < WIGGLE_LEG_SEC) return;
-        wiggleTimer.reset();
-        if (wiggleStage == 0) {
-            follower.hold(sideways(wiggleCenter, -WIGGLE_IN));
-            wiggleStage = 1;
-        } else {
-            follower.hold(wiggleCenter);
-            wiggleStage = -1;
-        }
-    }
-
-    private boolean wiggleDone() {
-        return wiggleStage == -1;
-    }
-
-    //shift a pose sideways relative to its own heading (positive = robot-left).
-    private Pose sideways(Pose c, double leftIn) {
-        double h = c.heading();
-        return new Pose(c.x() - Math.sin(h) * leftIn, c.y() + Math.cos(h) * leftIn, h);
+    private boolean backupDone() {
+        return follower.pose().distance(backupPose) < BACKUP_TOL_IN
+                || pathTimer.seconds() > BACKUP_TIMEOUT_SEC;
     }
 
     private boolean shotDone() {
